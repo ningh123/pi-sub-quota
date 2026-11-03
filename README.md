@@ -81,12 +81,18 @@ The footer shows how much you have used; the panel shows what is left, as a mete
 | ZAI / GLM coding plans — `zai-coding-cn`, `zai-coding`, GLM and bigmodel aliases | 5h / 7d usage windows with resets, your plan tier (Lite / Pro / Max) |
 | Kimi — `kimi-coding` | 5h / 7d usage windows (+ 30d monthly pool on plans that report one), membership tier (Andante / Moderato / Allegretto) from the account endpoint, and the booster wallet balance (`booster ¥5.00/¥20.00`) once topped up |
 | DeepSeek — `deepseek` | prepaid balance per currency, topped-up + granted split |
+| Moonshot / Kimi Open Platform — `moonshotai`, `moonshotai-cn` | prepaid balance (`available` + voucher granted), CNY on the China platform and USD on the global one — a separate wallet from the Kimi coding plan |
+| MiniMax — `minimax`, `minimax-cn` | 5h / 7d usage windows of the token plan's coding lane, subscription title (e.g. Token Plan Plus) |
+| Anthropic subscription — `anthropic` via `/login` (Claude Pro / Max) | 5h / 7d usage windows with resets; needs the OAuth login — an API-key entry is pay-as-you-go and shows nothing |
+| OpenAI Codex subscription — `openai-codex` (ChatGPT Plus / Pro) | 5h / 7d usage windows with resets, plan type (plus / pro), and the remaining credits balance; needs the OAuth login — an API-key entry is pay-as-you-go and shows nothing |
+| OpenRouter — `openrouter` | prepaid credit balance (purchased credits minus usage) |
 
-Custom providers work without configuration too: detection falls back to the model's base URL host (`bigmodel.cn`, `*.z.ai` with a `/coding` path, `*.kimi.com` / `*.kimi.ai` with a `/coding` path, `*.deepseek.com`).
+Custom providers work without configuration too: detection falls back to the model's base URL host (`bigmodel.cn`, `*.z.ai` with a `/coding` path, `*.kimi.com` / `*.kimi.ai` with a `/coding` path, `*.deepseek.com`, `*.moonshot.cn` / `*.moonshot.ai`, `*.minimax.io` / `*.minimaxi.com` / `*.minimax.cn`, `*.anthropic.com`, `*.chatgpt.com` with a `/codex` path, `*.openrouter.ai`).
 
 ## Good to know
 
 - Numbers refresh while you work — on model switches, on every agent run, after each assistant turn, and throughout pi-subagents child runs (the parent session itself stays quiet while children burn the same account: a foreground child holds the turn open inside its `subagent` tool call, a background child leaves the parent idle, so child-progress events drive the refresh) — but at most once every five minutes per provider; an idle session, mode `off`, and non-TUI sessions (RPC, JSON) send no requests at all.
+- Quota requests ride pi's own network path: pi installs a proxy-aware fetch at startup, so a proxy configured in pi settings (`httpProxy`) or via `HTTPS_PROXY` applies to them too — relevant where Anthropic and OpenAI endpoints need one. Without a proxy those providers simply report fetch failures on the /quota panel and the footer stays as pi built it.
 - Each provider endpoint is asked at most once per minute, machine-wide: every attempt (even a failed one) persists its timestamp in the shared cache before the request starts, so several pi sessions keep their distance too. A failed request earns a single immediate retry inside its cycle; when a fetch keeps failing, the `/quota` panel says so on the provider's own line — never as an interrupting notification.
 - A failed refresh never breaks anything: the last numbers stay, marked `~`, until the next success — and `/quota` says why a provider failed (`quota unavailable (HTTP 401)`) or when it will retry (`retry in 42s`).
 - Several pi sessions on the same machine share one cache safely.

@@ -1,7 +1,7 @@
 {
   "name": "pi-sub-quota",
   "version": "0.1.4",
-  "description": "Coding-plan quota and prepaid balance in the pi footer, shown only while a subscription provider such as ZAI/GLM, DeepSeek, or Kimi is active",
+  "description": "Coding-plan quota and prepaid balance in the pi footer, shown only while a supported provider such as ZAI/GLM, Kimi, DeepSeek, Moonshot, MiniMax, Anthropic, Codex, or OpenRouter is active",
   "keywords": [
     "pi-package",
     "pi-extension",

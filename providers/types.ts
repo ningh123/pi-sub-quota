@@ -4,7 +4,7 @@
  * optional fields, so views render by item type instead of probing.
  */
 
-export type ProviderKind = "zai" | "deepseek" | "kimi";
+export type ProviderKind = "zai" | "deepseek" | "kimi" | "moonshot" | "minimax" | "anthropic" | "codex" | "openrouter";
 
 /** One MCP tool's usage inside an MCP quota window. */
 export interface McpToolUsage {
@@ -77,6 +77,10 @@ export interface FetchOptions {
 	timeoutMs?: number;
 	/** Provider base URL override (e.g. a Kimi region host); defaults per provider. */
 	baseUrl?: string;
+	/** The pi provider id the credential came from; regional providers use it to pick their endpoint. */
+	providerId?: string;
+	/** Account id riding with an OAuth credential (e.g. Codex's ChatGPT-Account-Id); optional. */
+	accountId?: string;
 }
 
 /**
@@ -91,6 +95,12 @@ export interface QuotaProvider {
 	planLabel: string;
 	/** True when the pi provider id or base URL belongs to this quota provider. */
 	matches(providerId: string | undefined, baseUrl?: string): boolean;
+	/**
+	 * True when only an OAuth access token can query this provider's usage
+	 * (subscription usage APIs); API-key entries are skipped instead of
+	 * producing guaranteed 401s.
+	 */
+	requiresOAuthToken?: boolean;
 	/** Fetch the quota snapshot. */
 	fetchQuota(apiKey: string, opts: FetchOptions): Promise<QuotaSnapshot>;
 }

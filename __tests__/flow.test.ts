@@ -349,6 +349,24 @@ describe("extension flow", () => {
 		}
 	});
 
+	it("treats an API-key login for an OAuth-only provider as no quota provider", async () => {
+		// anthropic with a plain API key is pay-as-you-go: the subscription usage
+		// endpoint would reject it, so no fetch happens, no footer installs, and
+		// the panel reports no configured providers at all.
+		await writeFile(join(agentDir, "auth.json"), JSON.stringify({ anthropic: { type: "api_key", key: "sk-ant-api" } }), "utf8");
+		try {
+			const pi = await boot("inline", undefined, { provider: "anthropic", id: "claude-sonnet-5" });
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			assert.equal(pi.state.footerFactory, undefined, "an API-key login must not install the footer");
+			const handler = pi.state.command?.handler;
+			assert.ok(handler);
+			await handler("", pi.ctx);
+			assert.match(pi.state.notifications.at(-1) ?? "", /no quota providers configured/);
+		} finally {
+			await rm(join(agentDir, "auth.json"), { force: true });
+		}
+	});
+
 	it("lists the /quota panel active provider first, then the rest alphabetically", async () => {
 		// Entries without usable credentials: no fetch, but the panel order shows.
 		await writeFile(
@@ -382,7 +400,7 @@ describe("extension flow", () => {
 		assert.ok(pi.state.footerFactory);
 		const onSelect = pi.state.listeners.get("model_select");
 		assert.ok(onSelect, "model_select listener registered");
-		await onSelect({ model: { provider: "anthropic", id: "claude-4" } }, pi.ctx);
+		await onSelect({ model: { provider: "openai", id: "gpt-5.4" } }, pi.ctx);
 		assert.equal(pi.state.footerFactory, undefined, "a provider without quota must restore the built-in footer");
 		await onSelect({ model: { provider: "zai-coding-cn", id: "glm-5.3" } }, pi.ctx);
 		await waitFor(() => pi.state.footerFactory !== undefined);
@@ -954,7 +972,7 @@ describe("extension flow", () => {
 			const pending = handler("refresh", pi.ctx);
 			const onSelect = pi.state.listeners.get("model_select");
 			assert.ok(onSelect, "model_select listener registered");
-			await onSelect({ model: { provider: "anthropic", id: "claude-4" } }, pi.ctx);
+			await onSelect({ model: { provider: "openai", id: "gpt-5.4" } }, pi.ctx);
 			await pending;
 			const message = pi.state.notifications.at(-1) ?? "";
 			assert.match(message, /Quota refreshed/);

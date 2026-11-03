@@ -5,8 +5,13 @@
  * here is free of pi imports so it stays unit-testable.
  */
 
+export { anthropicProvider, fetchAnthropicUsage } from "./anthropic.ts";
+export { codexProvider, fetchCodexUsage } from "./codex.ts";
 export { deepseekProvider, fetchDeepSeekBalance } from "./deepseek.ts";
 export { fetchKimiQuota, kimiProvider } from "./kimi.ts";
+export { fetchMiniMaxQuota, minimaxProvider } from "./minimax.ts";
+export { fetchMoonshotBalance, moonshotProvider } from "./moonshot.ts";
+export { fetchOpenRouterCredits, openrouterProvider } from "./openrouter.ts";
 export {
 	type ConfiguredQuotaProvider,
 	configuredQuotaProviders,

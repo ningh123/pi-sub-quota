@@ -6,13 +6,18 @@
 
 import type { FetchOptions } from "./types.ts";
 
-export async function fetchJson(url: string, apiKey: string, opts: FetchOptions): Promise<unknown> {
+export async function fetchJson(
+	url: string,
+	apiKey: string,
+	opts: FetchOptions,
+	headers: Record<string, string> = {},
+): Promise<unknown> {
 	const doFetch = opts.fetchImpl ?? fetch;
 	const controller = new AbortController();
 	const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000);
 	try {
 		const res = await doFetch(url, {
-			headers: { Authorization: `Bearer ${apiKey}` },
+			headers: { Authorization: `Bearer ${apiKey}`, ...headers },
 			signal: controller.signal,
 		});
 		if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);

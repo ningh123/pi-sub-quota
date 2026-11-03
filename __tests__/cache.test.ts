@@ -142,7 +142,7 @@ describe("parseCache", () => {
 			const text = JSON.stringify({
 				version: 2,
 				snapshots: {},
-				lastRequests: { zai: 1_000, anthropic: 2_000, kimi: "soon", deepseek: Number.NaN },
+				lastRequests: { zai: 1_000, "some-unknown-provider": 2_000, kimi: "soon", deepseek: Number.NaN },
 			});
 			const parsed = parseCache(text);
 			assert.deepEqual(parsed.lastRequests, { zai: 1_000 });

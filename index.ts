@@ -1,8 +1,9 @@
 /**
  * pi-sub-quota — subscription quota and prepaid balance inside pi's footer.
  *
- * When the active model belongs to a coding-plan provider (zai-coding-cn and
- * friends, DeepSeek, Kimi), the footer carries the quota, colored by usage
+ * When the active model belongs to a quota provider (ZAI / GLM, Kimi,
+ * DeepSeek, Moonshot, MiniMax, Anthropic and Codex subscriptions,
+ * OpenRouter), the footer carries the quota, colored by usage
  * band. The display is alert-driven: quiet windows show only their
  * percentage, and a reset countdown appears only when a window runs hot
  * (usage ≥ 80% — you might hit the wall before it resets) or resets within
@@ -161,21 +162,36 @@ function hasUsableCredential(entry: unknown): boolean {
 }
 
 /**
+ * A usable credential read from pi's auth.json: the token a fetch sends,
+ * plus the account id some OAuth flows store alongside it.
+ */
+interface AuthCredential {
+	token: string;
+	/** ChatGPT account id for Codex OAuth; other providers do not store one. */
+	accountId?: string;
+}
+
+/**
  * Read the credential for a provider from pi's auth.json: the OAuth access
  * token (`access`) for OAuth providers such as kimi-coding, the API `key`
  * otherwise. The file is re-read on every fetch so a token pi refreshed
  * mid-session is picked up on the next request. A lapsed OAuth token counts as
  * no credential — pi only refreshes it when it calls the provider itself,
- * so requesting with it would be a guaranteed 401.
+ * so requesting with it would be a guaranteed 401. Providers whose usage
+ * API only accepts OAuth tokens (Claude and Codex subscriptions) treat a
+ * plain API-key entry as no credential for the same reason.
  */
-async function readAuthKey(providerId: string | undefined): Promise<string | undefined> {
+async function readAuthCredential(provider: QuotaProvider, providerId: string | undefined): Promise<AuthCredential | undefined> {
 	try {
 		const text = await readFile(join(agentDir(), "auth.json"), "utf8");
 		const entry = providerId ? JSON.parse(text)?.[providerId] : undefined;
 		if (typeof entry !== "object" || entry === null) return undefined;
 		if (oauthExpired(entry)) return undefined;
-		const key = entry.access ?? entry.key;
-		return typeof key === "string" ? key : undefined;
+		if (provider.requiresOAuthToken && typeof entry.access !== "string") return undefined;
+		const token = entry.access ?? entry.key;
+		if (typeof token !== "string") return undefined;
+		const accountIdRaw = entry.account_id ?? entry.accountId;
+		return { token, accountId: typeof accountIdRaw === "string" ? accountIdRaw : undefined };
 	} catch {
 		return undefined; // No auth.json or unreadable: environment keys may still work.
 	}
@@ -308,15 +324,21 @@ async function reserveFetchSlot(kind: ProviderKind): Promise<boolean> {
  * environment fallback can pair a key with a foreign host.
  */
 async function fetchAndCache(provider: QuotaProvider, providerId: string | undefined, baseUrl?: string): Promise<FetchOutcome> {
-	const apiKey = await readAuthKey(providerId);
-	if (!apiKey) return { status: "no-credential" };
+	const credential = await readAuthCredential(provider, providerId);
+	if (!credential) return { status: "no-credential" };
 	if (!(await reserveFetchSlot(provider.kind))) return { status: "limited" };
 	// One retry: quota endpoints blip (5xx, connection resets) and a single
 	// immediate re-request usually clears it. The slot this cycle reserved
 	// covers both tries, so the machine-wide interval still bounds the pair.
 	for (let attempt = 0; ; attempt++) {
 		try {
-			const snapshot = await provider.fetchQuota(apiKey, { now: Date.now, timeoutMs: FETCH_TIMEOUT_MS, baseUrl });
+			const snapshot = await provider.fetchQuota(credential.token, {
+				now: Date.now,
+				timeoutMs: FETCH_TIMEOUT_MS,
+				baseUrl,
+				providerId,
+				accountId: credential.accountId,
+			});
 			lastErrors.delete(provider.kind);
 			await writeCacheSnapshot(snapshot);
 			return { status: "fetched", snapshot };

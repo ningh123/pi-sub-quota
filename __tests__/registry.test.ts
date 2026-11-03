@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { configuredQuotaProviders, deepseekProvider, detectProvider, kimiProvider, zaiProvider } from "../providers/index.ts";
+import {
+	anthropicProvider,
+	codexProvider,
+	configuredQuotaProviders,
+	deepseekProvider,
+	detectProvider,
+	kimiProvider,
+	minimaxProvider,
+	moonshotProvider,
+	openrouterProvider,
+	zaiProvider,
+} from "../providers/index.ts";
 
 describe("detectProvider", () => {
 	it("maps known provider ids to their provider", () => {
@@ -18,6 +29,11 @@ describe("detectProvider", () => {
 		assert.equal(detectProvider("my-proxy", "https://api.kimi.com/coding/v1"), kimiProvider);
 		assert.equal(detectProvider("my-proxy", "https://api.kimi.ai/coding/v1"), kimiProvider);
 		assert.equal(detectProvider("my-proxy", "https://api.deepseek.com"), deepseekProvider);
+		assert.equal(detectProvider("my-proxy", "https://api.moonshot.cn/v1"), moonshotProvider);
+		assert.equal(detectProvider("my-proxy", "https://api.minimax.io/anthropic"), minimaxProvider);
+		assert.equal(detectProvider("my-proxy", "https://api.anthropic.com"), anthropicProvider);
+		assert.equal(detectProvider("my-proxy", "https://chatgpt.com/backend-api/codex/responses"), codexProvider);
+		assert.equal(detectProvider("my-proxy", "https://openrouter.ai/api/v1"), openrouterProvider);
 	});
 
 	it("matches subdomains of the known hosts", () => {
@@ -42,8 +58,8 @@ describe("detectProvider", () => {
 	it("resolves the provider id before the base URL and returns undefined for unrelated input", () => {
 		// The id names kimi; a bigmodel.cn proxy URL must not claim the model for zai.
 		assert.equal(detectProvider("kimi-coding", "https://open.bigmodel.cn/api/coding/paas/v4"), kimiProvider);
-		assert.equal(detectProvider("anthropic"), undefined);
 		assert.equal(detectProvider("opencode", "https://opencode.ai/zen/v1"), undefined);
+		assert.equal(detectProvider("openai"), undefined);
 		assert.equal(detectProvider(undefined), undefined);
 		assert.equal(detectProvider("my-proxy", "not a url"), undefined);
 		// A known coding-plan base URL matches even without a provider id.
@@ -56,13 +72,31 @@ describe("configuredQuotaProviders", () => {
 		const configured = configuredQuotaProviders({
 			"zai-coding-cn": { type: "api_key", key: "zai" },
 			"glm-coding": { type: "api_key", key: "glm" },
-			anthropic: { type: "api_key", key: "x" },
+			anthropic: { type: "oauth", access: "a" },
 			"kimi-coding": { type: "oauth", access: "k" },
+			"moonshotai-cn": { type: "api_key", key: "m" },
+			minimax: { type: "api_key", key: "mm" },
+			"openai-codex": { type: "oauth", access: "c", account_id: "acc" },
+			openrouter: { type: "api_key", key: "or" },
 		});
 		assert.deepEqual(configured, [
 			{ provider: zaiProvider, providerId: "zai-coding-cn" },
+			{ provider: anthropicProvider, providerId: "anthropic" },
 			{ provider: kimiProvider, providerId: "kimi-coding" },
+			{ provider: moonshotProvider, providerId: "moonshotai-cn" },
+			{ provider: minimaxProvider, providerId: "minimax" },
+			{ provider: codexProvider, providerId: "openai-codex" },
+			{ provider: openrouterProvider, providerId: "openrouter" },
 		]);
+	});
+
+	it("skips OAuth-only providers whose entry is an API key — their usage API would reject it", () => {
+		const configured = configuredQuotaProviders({
+			anthropic: { type: "api_key", key: "x" },
+			"openai-codex": { type: "api_key", key: "y" },
+			deepseek: { type: "api_key", key: "d" },
+		});
+		assert.deepEqual(configured, [{ provider: deepseekProvider, providerId: "deepseek" }]);
 	});
 
 	it("returns empty without auth.json configuration", () => {
