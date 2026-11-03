@@ -11,6 +11,7 @@ export { deepseekProvider, fetchDeepSeekBalance } from "./deepseek.ts";
 export { fetchKimiQuota, kimiProvider } from "./kimi.ts";
 export { fetchMiniMaxQuota, minimaxProvider } from "./minimax.ts";
 export { fetchMoonshotBalance, moonshotProvider } from "./moonshot.ts";
+export { fetchOpenCodeUsage, openCodeProvider } from "./opencode.ts";
 export { fetchOpenRouterCredits, openrouterProvider } from "./openrouter.ts";
 export {
 	type ConfiguredQuotaProvider,

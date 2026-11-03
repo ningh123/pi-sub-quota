@@ -10,6 +10,7 @@ import {
 	kimiProvider,
 	minimaxProvider,
 	moonshotProvider,
+	openCodeProvider,
 	openrouterProvider,
 	zaiProvider,
 } from "../providers/index.ts";
@@ -34,6 +35,7 @@ describe("detectProvider", () => {
 		assert.equal(detectProvider("my-proxy", "https://api.anthropic.com"), anthropicProvider);
 		assert.equal(detectProvider("my-proxy", "https://chatgpt.com/backend-api/codex/responses"), codexProvider);
 		assert.equal(detectProvider("my-proxy", "https://openrouter.ai/api/v1"), openrouterProvider);
+		assert.equal(detectProvider("my-proxy", "https://opencode.ai/inference/go/openai/v1"), openCodeProvider);
 	});
 
 	it("matches subdomains of the known hosts", () => {
@@ -58,6 +60,9 @@ describe("detectProvider", () => {
 	it("resolves the provider id before the base URL and returns undefined for unrelated input", () => {
 		// The id names kimi; a bigmodel.cn proxy URL must not claim the model for zai.
 		assert.equal(detectProvider("kimi-coding", "https://open.bigmodel.cn/api/coding/paas/v4"), kimiProvider);
+		// The pay-as-you-go opencode id stays out: its balance is not
+		// key-readable, so it must not map to the Go usage provider.
+		assert.equal(detectProvider("opencode"), undefined);
 		assert.equal(detectProvider("opencode", "https://opencode.ai/zen/v1"), undefined);
 		assert.equal(detectProvider("openai"), undefined);
 		assert.equal(detectProvider(undefined), undefined);
@@ -78,6 +83,7 @@ describe("configuredQuotaProviders", () => {
 			minimax: { type: "api_key", key: "mm" },
 			"openai-codex": { type: "oauth", access: "c", account_id: "acc" },
 			openrouter: { type: "api_key", key: "or" },
+			"opencode-go": { type: "api_key", key: "oc" },
 		});
 		assert.deepEqual(configured, [
 			{ provider: zaiProvider, providerId: "zai-coding-cn" },
@@ -87,6 +93,7 @@ describe("configuredQuotaProviders", () => {
 			{ provider: minimaxProvider, providerId: "minimax" },
 			{ provider: codexProvider, providerId: "openai-codex" },
 			{ provider: openrouterProvider, providerId: "openrouter" },
+			{ provider: openCodeProvider, providerId: "opencode-go" },
 		]);
 	});
 

@@ -4,7 +4,16 @@
  * optional fields, so views render by item type instead of probing.
  */
 
-export type ProviderKind = "zai" | "deepseek" | "kimi" | "moonshot" | "minimax" | "anthropic" | "codex" | "openrouter";
+export type ProviderKind =
+	| "zai"
+	| "deepseek"
+	| "kimi"
+	| "moonshot"
+	| "minimax"
+	| "anthropic"
+	| "codex"
+	| "openrouter"
+	| "opencode-go";
 
 /** One MCP tool's usage inside an MCP quota window. */
 export interface McpToolUsage {

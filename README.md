@@ -86,8 +86,9 @@ The footer shows how much you have used; the panel shows what is left, as a mete
 | Anthropic subscription — `anthropic` via `/login` (Claude Pro / Max) | 5h / 7d usage windows with resets; needs the OAuth login — an API-key entry is pay-as-you-go and shows nothing |
 | OpenAI Codex subscription — `openai-codex` (ChatGPT Plus / Pro) | 5h / 7d usage windows with resets, plan type (plus / pro), and the remaining credits balance; needs the OAuth login — an API-key entry is pay-as-you-go and shows nothing |
 | OpenRouter — `openrouter` | prepaid credit balance (purchased credits minus usage) |
+| OpenCode Go — `opencode-go` | 5h rolling / 7d weekly (and monthly, when the plan reports one) usage windows; the pay-as-you-go `opencode` provider stays out — OpenCode does not expose its prepaid balance to API keys |
 
-Custom providers work without configuration too: detection falls back to the model's base URL host (`bigmodel.cn`, `*.z.ai` with a `/coding` path, `*.kimi.com` / `*.kimi.ai` with a `/coding` path, `*.deepseek.com`, `*.moonshot.cn` / `*.moonshot.ai`, `*.minimax.io` / `*.minimaxi.com` / `*.minimax.cn`, `*.anthropic.com`, `*.chatgpt.com` with a `/codex` path, `*.openrouter.ai`).
+Custom providers work without configuration too: detection falls back to the model's base URL host (`bigmodel.cn`, `*.z.ai` with a `/coding` path, `*.kimi.com` / `*.kimi.ai` with a `/coding` path, `*.deepseek.com`, `*.moonshot.cn` / `*.moonshot.ai`, `*.minimax.io` / `*.minimaxi.com` / `*.minimax.cn`, `*.anthropic.com`, `*.chatgpt.com` with a `/codex` path, `*.openrouter.ai`, `*.opencode.ai` with a `/go/` path).
 
 ## Good to know
 

@@ -10,6 +10,7 @@ import { deepseekProvider } from "./deepseek.ts";
 import { kimiProvider } from "./kimi.ts";
 import { minimaxProvider } from "./minimax.ts";
 import { moonshotProvider } from "./moonshot.ts";
+import { openCodeProvider } from "./opencode.ts";
 import { openrouterProvider } from "./openrouter.ts";
 import type { ProviderKind, QuotaProvider } from "./types.ts";
 import { zaiProvider } from "./zai.ts";
@@ -23,6 +24,7 @@ export const PROVIDERS: readonly QuotaProvider[] = [
 	minimaxProvider,
 	anthropicProvider,
 	codexProvider,
+	openCodeProvider,
 	openrouterProvider,
 ];
 
