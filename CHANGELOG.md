@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-11-04
+
 ### Added
 
 - The `/quota` panel appends a relative countdown to each reset time
