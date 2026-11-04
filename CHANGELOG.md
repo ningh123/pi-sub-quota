@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-04
+
 ### Fixed
 
 - An API key stored as an environment template (`$VAR`) or a shell command
