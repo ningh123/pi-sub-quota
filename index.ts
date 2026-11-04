@@ -153,12 +153,34 @@ function oauthExpired(entry: unknown): boolean {
 	return typeof expires === "number" && expires <= Date.now() + 30_000;
 }
 
-/** True when the auth entry carries a credential a fetch could use: an unexpired OAuth access token or an API key. */
+/**
+ * True when an API key field holds a config-value reference rather than a
+ * literal key: an environment template (`$VAR`, `${VAR}`) or a shell command
+ * (`!cmd`). pi resolves these when it calls the provider itself; this
+ * extension deliberately does not — resolving them would re-implement pi's
+ * secret-handling surface — so such entries are credentials it cannot use.
+ */
+function isReferenceKey(key: string): boolean {
+	// A literal key contains neither "$" nor a leading "!". When in doubt,
+	// skip: a false positive only forgoes a quota fetch, while a false
+	// negative would send the template text itself as the Bearer token.
+	return key.startsWith("!") || key.includes("$");
+}
+
+/** True when the entry carries a credential a fetch could use: an unexpired OAuth access token or a literal API key. */
 function hasUsableCredential(entry: unknown): boolean {
 	if (typeof entry !== "object" || entry === null) return false;
 	if (oauthExpired(entry)) return false;
 	const { access, key } = entry as { access?: unknown; key?: unknown };
-	return typeof (access ?? key) === "string";
+	if (typeof access === "string") return true;
+	return typeof key === "string" && !isReferenceKey(key);
+}
+
+/** True when the entry's only credential is a template or command key this extension cannot send. */
+function hasReferenceKeyCredential(entry: unknown): boolean {
+	if (typeof entry !== "object" || entry === null) return false;
+	const { access, key } = entry as { access?: unknown; key?: unknown };
+	return access === undefined && typeof key === "string" && isReferenceKey(key);
 }
 
 /**
@@ -179,7 +201,9 @@ interface AuthCredential {
  * no credential — pi only refreshes it when it calls the provider itself,
  * so requesting with it would be a guaranteed 401. Providers whose usage
  * API only accepts OAuth tokens (Claude and Codex subscriptions) treat a
- * plain API-key entry as no credential for the same reason.
+ * plain API-key entry as no credential for the same reason, and a template
+ * (`$VAR`) or command (`!cmd`) key counts as none too: this extension never
+ * resolves those, so sending the reference text would earn the same 401.
  */
 async function readAuthCredential(provider: QuotaProvider, providerId: string | undefined): Promise<AuthCredential | undefined> {
 	try {
@@ -190,10 +214,11 @@ async function readAuthCredential(provider: QuotaProvider, providerId: string | 
 		if (provider.requiresOAuthToken && typeof entry.access !== "string") return undefined;
 		const token = entry.access ?? entry.key;
 		if (typeof token !== "string") return undefined;
+		if (entry.access === undefined && isReferenceKey(token)) return undefined;
 		const accountIdRaw = entry.account_id ?? entry.accountId;
 		return { token, accountId: typeof accountIdRaw === "string" ? accountIdRaw : undefined };
 	} catch {
-		return undefined; // No auth.json or unreadable: environment keys may still work.
+		return undefined; // No auth.json or an unreadable one: there is nothing to fetch with.
 	}
 }
 
@@ -615,6 +640,9 @@ function panelRow(
 	if (opts.fetchError) return { ...row, note: `quota unavailable (${panelFetchError(opts.fetchError)})` };
 	if (oauthExpired(authFile?.[entry.providerId])) {
 		return { ...row, note: "oauth token expired; it refreshes the next time pi uses this provider" };
+	}
+	if (hasReferenceKeyCredential(authFile?.[entry.providerId])) {
+		return { ...row, note: "api key resolved from environment or command; quota fetch not supported" };
 	}
 	if (opts.retryInSeconds !== undefined) return { ...row, note: `quota unavailable (retry in ${opts.retryInSeconds}s)` };
 	return row;

@@ -310,6 +310,46 @@ describe("extension flow", () => {
 		}
 	});
 
+	it("never sends template or command api keys, and the panel says why", async () => {
+		// pi lets an api_key entry hold an environment template ("$VAR") or a
+		// shell command ("!cmd") where a literal key would go; this extension
+		// must not send that text as a Bearer token, and the panel must explain
+		// the skip instead of showing a misleading "quota unavailable".
+		await writeFile(
+			join(agentDir, "auth.json"),
+			JSON.stringify({
+				"kimi-coding": { type: "api_key", key: "$KIMI_CODING_KEY" },
+				"zai-coding-cn": { type: "api_key", key: "!op read zai-key" },
+			}),
+			"utf8",
+		);
+		const server = await startKimiServer();
+		try {
+			const pi = await boot("inline", undefined, { provider: "kimi-coding", baseUrl: server.baseUrl });
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			assert.equal(server.requests(), 0, "a template key must not be sent as a bearer token");
+			assert.equal(pi.state.footerFactory, undefined, "no sendable credential means no footer");
+
+			const handler = pi.state.command?.handler;
+			assert.ok(handler);
+			// Both providers render the explanatory note — instantly, because a
+			// credential-less provider is never queued for a background fetch.
+			await handler("", pi.ctx);
+			const panel = pi.state.notifications.at(-1) ?? "";
+			assert.match(panel, /kimi-coding[\s\S]*?api key resolved from environment or command/);
+			assert.match(panel, /zai-coding-cn[\s\S]*?api key resolved from environment or command/);
+			assert.equal(server.requests(), 0, "the panel pass must not have fetched either");
+
+			// A forced refresh reports the missing credential instead of requesting.
+			await handler("refresh", pi.ctx);
+			assert.match(pi.state.notifications.at(-1) ?? "", /nothing to refresh/);
+			assert.equal(server.requests(), 0);
+		} finally {
+			server.close();
+			await rm(join(agentDir, "auth.json"), { force: true });
+		}
+	});
+
 	it("restores the built-in footer in off mode and via the mode command", async () => {
 		const pi = await boot("inline", zaiSnapshot(13, 77, Date.now()));
 		await waitFor(() => pi.state.footerFactory !== undefined);
