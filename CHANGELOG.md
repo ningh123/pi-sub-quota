@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- The `/quota` panel appends a relative countdown to each reset time
+  (`reset 13:47 (3h17m)`), so the remaining time reads without calendar
+  math.
+
 ## [0.2.2] - 2026-11-04
 
 ### Fixed

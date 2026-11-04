@@ -290,13 +290,15 @@ function formatBalancePanel(balance: QuotaBalance): string {
  * providers — then one line
  * per window showing the used quota as a plain meter (the bar fills with
  * pressure, like the footer's alert line), "NN% left" as text, and the
- * absolute reset time. MCP windows add their per-tool usage line, and a
- * blank line separates provider blocks:
+ * absolute reset time with a relative countdown in parentheses. The
+ * absolute time is the planning point; the countdown answers "how long
+ * until then" without calendar math. MCP windows add their per-tool usage
+ * line, and a blank line separates provider blocks:
  *
  *   zai-coding-cn  coding plan · Max · active
- *     5h   ▓▓▓▓▓▓▓▓▓░    8% left   reset 21:36
- *     7d   ▓▓▓▓▓▓▓░░░   26% left   reset Fri 23:13
- *     mcp  ░░░░░░░░░░   99% left   reset Nov 07
+ *     5h   ▓▓▓▓▓▓▓▓▓░    8% left   reset 21:36 (2h6m)
+ *     7d   ▓▓▓▓▓▓▓░░░   26% left   reset Fri 23:13 (3d3h)
+ *     mcp  ░░░░░░░░░░   99% left   reset Nov 07 (18d12h)
  *          └ search-prime 22 · web-reader 4 · zread 0
  *
  *   deepseek  pay as you go · ¥19.67 + ¥1.00 granted · $2.50
@@ -319,8 +321,13 @@ export function formatQuotaPanel(rows: QuotaPanelRow[], now: number): string {
 			if (snapshot) {
 				for (const window of windowItems(snapshot)) {
 					const left = 100 - window.usedPercent;
+					// Absolute time first (stable planning point), countdown second
+					// (how long from now); a sub-minute countdown would only add "0m".
+					const countdown = window.resetAt !== undefined ? formatCountdown(window.resetAt - now) : undefined;
 					const reset =
-						window.resetAt !== undefined && window.resetAt > now ? `   reset ${formatResetTime(window.resetAt, now)}` : "";
+						window.resetAt !== undefined && window.resetAt > now
+							? `   reset ${formatResetTime(window.resetAt, now)}${countdown ? ` (${countdown})` : ""}`
+							: "";
 					lines.push(
 						`  ${window.label.padEnd(labelWidth)}  ${meter(window.usedPercent)}  ${String(left).padStart(3)}% left${reset}`,
 					);

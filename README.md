@@ -60,19 +60,19 @@ Every window always shows its label, meter, percentage, and reset, and the line 
 
 ```
 zai-coding-cn  coding plan · Max · active
-  5h  ▓▓▓▓░░░░░░   62% left   reset 13:47
-  7d  ▓▓▓▓▓░░░░░   55% left   reset Fri 15:00
+  5h  ▓▓▓▓░░░░░░   62% left   reset 13:47 (3h17m)
+  7d  ▓▓▓▓▓░░░░░   55% left   reset Fri 15:00 (3d4h)
 
 deepseek  pay as you go · ¥19.67 + ¥1.00 granted · $2.50
 
 kimi-coding  coding plan · Allegretto · booster ¥100.00/¥200.00
-  5h  ▓▓▓▓▓▓▓░░░   30% left   reset 17:10
-  7d  ▓░░░░░░░░░   89% left   reset Mon 00:00
+  5h  ▓▓▓▓▓▓▓░░░   30% left   reset 17:10 (6h40m)
+  7d  ▓░░░░░░░░░   89% left   reset Mon 00:00 (3d13h)
 
 /quota refresh · /quota mode line|inline|off · /quota help
 ```
 
-The footer shows how much you have used; the panel shows what is left, as a meter and a percentage, with each reset as a concrete local time (`13:47` today, `Fri 15:00` this week, `Sep 01` later). The panel never waits on the network: whatever is cached renders the moment you press Enter — old numbers carry a `~`, missing ones read `fetching…` — and a second panel replaces it once the refreshed numbers land.
+The footer shows how much you have used; the panel shows what is left, as a meter and a percentage, with each reset as a concrete local time (`13:47` today, `Fri 15:00` this week, `Sep 01` later) followed by a relative countdown (`3h17m`, `3d4h`). The panel never waits on the network: whatever is cached renders the moment you press Enter — old numbers carry a `~`, missing ones read `fetching…` — and a second panel replaces it once the refreshed numbers land.
 
 ## Supported providers
 

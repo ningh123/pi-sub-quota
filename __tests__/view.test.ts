@@ -360,14 +360,36 @@ describe("formatQuotaPanel", () => {
 			[
 				[
 					"zai-coding-cn  coding plan · Max · active",
-					`  5h   ${"▓".repeat(4)}${"░".repeat(6)}   62% left   reset 13:47`,
-					`  7d   ${"▓".repeat(5)}${"░".repeat(5)}   55% left   reset Fri 15:00`,
-					`  mcp  ${"▓".repeat(1)}${"░".repeat(9)}   99% left   reset Nov 07`,
+					`  5h   ${"▓".repeat(4)}${"░".repeat(6)}   62% left   reset 13:47 (3h17m)`,
+					`  7d   ${"▓".repeat(5)}${"░".repeat(5)}   55% left   reset Fri 15:00 (3d4h)`,
+					`  mcp  ${"▓".repeat(1)}${"░".repeat(9)}   99% left   reset Nov 07 (52d22h)`,
 					"       └ search-prime 22 · web-reader 4",
 				].join("\n"),
 				"deepseek  pay as you go · ¥19.67 + ¥1.00 granted",
 				["kimi-coding  coding plan", "  quota endpoint not supported yet"].join("\n"),
 			].join("\n\n"),
+		);
+	});
+
+	it("keeps an absolute reset time but drops the countdown when it adds no information", () => {
+		// A reset in under a minute already shows the clock time; "(0m)" would
+		// only add noise, and a reset in the past has no remaining column at all.
+		const soon: QuotaPanelRow = {
+			label: "kimi-coding",
+			planLabel: "coding plan",
+			snapshot: {
+				kind: "kimi",
+				fetchedAt: now,
+				items: [window("5h", 10, now + 30_000), window("7d", 10, now - 60_000)],
+			},
+		};
+		assert.equal(
+			formatQuotaPanel([soon], now),
+			[
+				"kimi-coding  coding plan",
+				`  5h  ${"▓".repeat(1)}${"░".repeat(9)}   90% left   reset 10:30`,
+				`  7d  ${"▓".repeat(1)}${"░".repeat(9)}   90% left`,
+			].join("\n"),
 		);
 	});
 
@@ -403,7 +425,7 @@ describe("formatQuotaPanel", () => {
 			formatQuotaPanel([failing], now),
 			[
 				"~kimi-coding  coding plan",
-				`  5h  ${"▓".repeat(3)}${"░".repeat(7)}   75% left   reset 13:47`,
+				`  5h  ${"▓".repeat(3)}${"░".repeat(7)}   75% left   reset 13:47 (3h17m)`,
 				"  quota unavailable (HTTP 500)",
 			].join("\n"),
 		);
