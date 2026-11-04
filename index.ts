@@ -143,6 +143,9 @@ function publishSnapshot(): void {
 }
 
 function agentDir(): string {
+	// pi derives this variable from its app name (PI_... for the official
+	// distribution; a renamed build would carry its own prefix), and this
+	// extension deliberately targets the official one.
 	return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
 }
 

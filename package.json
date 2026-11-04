@@ -32,7 +32,8 @@
     "stats.ts",
     "view.ts",
     "footer.ts",
-    "settings.ts"
+    "settings.ts",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": "./index.ts"

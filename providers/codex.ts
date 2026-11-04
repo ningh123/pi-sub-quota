@@ -62,7 +62,11 @@ function codexWindow(window: CodexWindow | undefined): QuotaWindow | undefined {
 	};
 }
 
-/** Credits balance in USD; undefined when the account has none reported. */
+/**
+ * Credits balance in USD; undefined when the account reports no credits. A
+ * reported zero is hidden on purpose: Plus accounts without a credits
+ * balance always report one, and a permanent `$0.00` row would be noise.
+ */
 function codexCredits(body: CodexUsageResponse): QuotaBalance | undefined {
 	const balance = Number(body?.credits?.balance);
 	if (!Number.isFinite(balance) || balance <= 0) return undefined;
