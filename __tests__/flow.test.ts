@@ -543,6 +543,33 @@ describe("extension flow", () => {
 		assert.deepEqual(modes, ["mode line", "mode inline", "mode off"]);
 	});
 
+	it("completes case-insensitively, preserving what the user typed", async () => {
+		const pi = await boot("inline", undefined);
+		const completions = pi.state.command?.getArgumentCompletions;
+		assert.ok(completions);
+		// "M" behaves like "m": the subcommand appears despite the capital.
+		assert.deepEqual(
+			(completions("M") ?? []).map((c) => c.value),
+			["mode"],
+		);
+		// The casing the user typed survives into the completed value.
+		assert.deepEqual(
+			(completions("Mode L") ?? []).map((c) => c.value),
+			["Mode line"],
+		);
+		// A bare "mode" in any casing still offers every mode.
+		assert.deepEqual(
+			(completions("MODE ") ?? []).map((c) => c.value),
+			["MODE line", "MODE inline", "MODE off"],
+		);
+		// A word-split match, not a string prefix: "modex" is a subcommand
+		// typo, so it completes nothing rather than being read as "mode x".
+		assert.deepEqual(
+			(completions("modex") ?? []).map((c) => c.value),
+			[],
+		);
+	});
+
 	it("shows the cached panel instantly, then the refreshed one when the fetch lands", async () => {
 		// The endpoint answers slowly: the panel must render the stale cache
 		// first and re-render once the fresh numbers arrive, never block on it.

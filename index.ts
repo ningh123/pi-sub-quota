@@ -812,18 +812,31 @@ export default function (pi: ExtensionAPI): void {
 	pi.registerCommand("quota", {
 		description: "Show coding-plan quota for every configured provider",
 		getArgumentCompletions: (prefix) => {
-			if (prefix.startsWith("mode")) {
-				const modePrefix = prefix.slice(4).trim();
-				return MODES.filter((mode) => mode.startsWith(modePrefix)).map((mode) => ({
-					value: `mode ${mode}`,
+			// Matching is case-insensitive, but the completed value is sliced out
+			// of the original text so what the user typed is preserved: "Mode L"
+			// completes exactly like "mode l". A trailing space means a new word
+			// has started, which is what tells "mode" (still typing the
+			// subcommand) from "mode " (typing its argument); the word split
+			// replaces the old slice(4), which depended on "mode" being typed in
+			// full and lowercase before an argument could complete.
+			const lowered = prefix.toLowerCase();
+			const startingWord = /\s$/.test(prefix);
+			const words = lowered.trim().split(/\s+/).filter(Boolean);
+			const [sub = ""] = words;
+			const typingArgument = sub === "mode" && (startingWord || words.length > 1);
+			const completing = startingWord ? "" : (words[words.length - 1] ?? "");
+			const head = prefix.slice(0, prefix.length - completing.length);
+			if (typingArgument) {
+				return MODES.filter((mode) => mode.startsWith(completing)).map((mode) => ({
+					value: `${head}${mode}`,
 					label: mode,
 					description: MODE_DESCRIPTIONS[mode],
 				}));
 			}
-			return SUBCOMMANDS.filter((sub) => sub.value.startsWith(prefix)).map((sub) => ({
-				value: sub.value,
-				label: sub.label,
-				description: sub.description,
+			return SUBCOMMANDS.filter((candidate) => candidate.value.startsWith(completing)).map((candidate) => ({
+				value: `${head}${candidate.value}`,
+				label: candidate.label,
+				description: candidate.description,
 			}));
 		},
 		handler: async (args, ctx) => {
