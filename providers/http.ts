@@ -6,6 +6,12 @@
 
 import type { FetchOptions } from "./types.ts";
 
+/** Timeout length as compact seconds: 8000 -> "8s", 1500 -> "1.5s". */
+function formatTimeoutSeconds(ms: number): string {
+	const seconds = ms / 1000;
+	return `${Number.isInteger(seconds) ? seconds.toString() : seconds.toFixed(1)}s`;
+}
+
 export async function fetchJson(
 	url: string,
 	apiKey: string,
@@ -14,12 +20,24 @@ export async function fetchJson(
 ): Promise<unknown> {
 	const doFetch = opts.fetchImpl ?? fetch;
 	const controller = new AbortController();
-	const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000);
+	const timeoutMs = opts.timeoutMs ?? 8000;
+	const timeout = setTimeout(() => controller.abort(), timeoutMs);
 	try {
-		const res = await doFetch(url, {
-			headers: { Authorization: `Bearer ${apiKey}`, ...headers },
-			signal: controller.signal,
-		});
+		let res: Response;
+		try {
+			res = await doFetch(url, {
+				headers: { Authorization: `Bearer ${apiKey}`, ...headers },
+				signal: controller.signal,
+			});
+		} catch (error) {
+			// An abort here is this helper's own timeout, so it is named as one:
+			// fetch's stock message ("This operation was aborted") explains
+			// nothing on the /quota panel.
+			if (error instanceof Error && error.name === "AbortError") {
+				throw new Error(`request timed out after ${formatTimeoutSeconds(timeoutMs)}`);
+			}
+			throw error;
+		}
 		if (!res.ok) throw new Error(`HTTP ${res.status} from ${url}`);
 		try {
 			return await res.json();
