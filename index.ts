@@ -34,8 +34,8 @@
  *     turn (`message_end` — a long task burns quota turn after turn, and
  *     its boundaries alone would leave the footer stale for the whole
  *     run), and model switches refresh the active provider, TTL-gated —
- *     an idle session, mode off, and non-TUI sessions (RPC, JSON, print)
- *     send no requests at all;
+ *     a session with nothing pending, mode off, and non-TUI sessions
+ *     (RPC, JSON, print) send no requests at all;
  *   - subagent runs refresh it through the same gate, because they are the
  *     one kind of work this session's own events never see: a foreground
  *     pi-subagents child holds the turn open inside its `subagent` tool
@@ -44,6 +44,12 @@
  *     of the `subagent` tool call and as the `subagent:child-status` /
  *     `subagent:jobs-changed` events pi-subagents emits on pi's shared
  *     event bus; without pi-subagents installed those simply never fire.
+ * A refresh those gates skip while activity is still pending is retried
+ * once, when the gate opens (the shown snapshot's TTL expiry, or after a
+ * rate-limited cycle, the machine-wide request floor). A session that goes
+ * idle right after burning quota therefore still picks that last turn up —
+ * without a status fetch ever running on a wall clock: the wake-up is armed
+ * only while unconsumed activity remains, so a quiet session stays silent.
  * Each provider endpoint is asked at most once per minute machine-wide:
  * every attempt, successful or not, persists `lastRequests` in the cache
  * file before the request starts, so concurrent sessions and failing
@@ -76,6 +82,7 @@ import {
 	emptyCache,
 	freshSnapshot,
 	isNewerCacheFile,
+	nextFetchAt,
 	parseCache,
 	type QuotaCacheFile,
 	requestDue,
@@ -98,6 +105,8 @@ const TICK_MS = 60_000;
 const FETCH_TIMEOUT_MS = 8000;
 /** No provider endpoint is asked more often than this, machine-wide. */
 const MIN_REQUEST_INTERVAL_MS = 60_000;
+/** The two gates a refresh waits for, in one place for nextFetchAt(). */
+const REFRESH_GATES = { ttlMs: CACHE_TTL_MS, minIntervalMs: MIN_REQUEST_INTERVAL_MS };
 /** Pause before the single retry a failed fetch earns inside its cycle. */
 const FETCH_RETRY_DELAY_MS = 500;
 
@@ -108,6 +117,12 @@ interface ActiveModel {
 }
 
 let tickTimer: ReturnType<typeof setInterval> | undefined;
+/**
+ * One-shot wake-up for a refresh the gates skipped, armed only while
+ * activity is still unconsumed. Never periodic: a session with nothing
+ * pending has no timer and sends nothing.
+ */
+let trailingTimer: ReturnType<typeof setTimeout> | undefined;
 let activeProvider: QuotaProvider | undefined;
 let activeProviderId: string | undefined;
 /** Base URL of the active model's provider, passed to fetchers that support regional endpoints (Kimi). */
@@ -129,6 +144,13 @@ let refreshQueue: Promise<void> = Promise.resolve();
 const lastErrors = new Map<ProviderKind, { message: string; at: number }>();
 /** True when the shown snapshot predates a failed refresh. */
 let stale = false;
+/**
+ * Time of the latest quota-consuming activity that no snapshot covers yet
+ * (undefined once a fetch lands after it). This is what makes the trailing
+ * wake-up legitimate: without pending activity there is nothing to fetch,
+ * and a timer would be a poll.
+ */
+let pendingActivityAt: number | undefined;
 let currentSnapshot: QuotaSnapshot | undefined;
 let footerInstalled = false;
 /** Context of the latest session/model event, used to (un)install the footer. */
@@ -396,6 +418,59 @@ interface RefreshResult {
 	error?: string;
 }
 
+function cancelTrailingRefresh(): void {
+	if (trailingTimer !== undefined) {
+		clearTimeout(trailingTimer);
+		trailingTimer = undefined;
+	}
+}
+
+/** A snapshot fetched after the pending activity covers it: nothing left to wait for. */
+function settlePendingActivity(snapshot: QuotaSnapshot | undefined): void {
+	if (pendingActivityAt === undefined || snapshot === undefined || snapshot.fetchedAt < pendingActivityAt) return;
+	pendingActivityAt = undefined;
+	cancelTrailingRefresh();
+}
+
+/**
+ * Arm the single wake-up for the first moment the gates allow the skipped
+ * refresh to run, replacing any timer already armed. A failed or
+ * credential-less cycle arms nothing: those need a new activity (or a
+ * login), and retrying them on a clock would turn an outage into a poll.
+ */
+function armTrailingRefresh(dueAt: number | undefined): void {
+	cancelTrailingRefresh();
+	if (dueAt === undefined || pendingActivityAt === undefined) return;
+	trailingTimer = setTimeout(
+		() => {
+			trailingTimer = undefined;
+			// The session may have gone off, switched providers, or had the
+			// activity covered by a panel fetch while the timer ran.
+			if (pendingActivityAt === undefined) return;
+			void refresh().catch(() => {});
+		},
+		Math.max(dueAt - Date.now(), 0),
+	);
+	trailingTimer.unref?.();
+}
+
+/**
+ * When a cycle that sent no request may try again: the snapshot it left
+ * showing is still inside its TTL, and a rate-limited cycle also waits for
+ * the machine-wide request floor. Undefined when the cycle did send one (a
+ * success settles the pending activity, a failure must wait for the next
+ * activity instead of a timer).
+ */
+function reopenDueAt(kind: ProviderKind, outcome: FetchOutcome): number | undefined {
+	if (outcome.status === "fetched" || outcome.status === "error" || outcome.status === "no-credential") return undefined;
+	return nextFetchAt(
+		currentSnapshot,
+		outcome.status === "limited" ? lastAttempts.get(kind) : undefined,
+		Date.now(),
+		REFRESH_GATES,
+	);
+}
+
 function refresh(opts: { force?: boolean } = {}): Promise<RefreshResult> {
 	// Capture the active provider here, not when the queued cycle starts: a
 	// model switch between the two would pair the cycle with the wrong (or no)
@@ -435,6 +510,10 @@ async function runRefreshCycle(
 				stale = false;
 				await syncFooterInstall();
 				publishSnapshot();
+				// The snapshot is fresh, but a turn may have run after it was taken:
+				// wake up when the TTL opens, so that turn's spend still lands.
+				settlePendingActivity(cached);
+				armTrailingRefresh(nextFetchAt(cached, undefined, Date.now(), REFRESH_GATES));
 				return { snapshot: currentSnapshot, fetched: false, limited: false, error: undefined };
 			}
 			// Show the last snapshot of any age while a refresh is in flight, so the
@@ -482,6 +561,13 @@ async function runRefreshCycle(
 		}
 		await syncFooterInstall();
 		publishSnapshot();
+		// A snapshot fetched after the pending activity settles it; otherwise the
+		// gates' reopening time is armed so the footer still catches up while the
+		// session sits idle after its last turn.
+		if (!switchedProvider()) {
+			settlePendingActivity(currentSnapshot);
+			armTrailingRefresh(reopenDueAt(provider.kind, outcome));
+		}
 	} finally {
 		refreshing = false;
 	}
@@ -495,19 +581,20 @@ async function runRefreshCycle(
 	return { snapshot: fetchedSnapshot ?? currentSnapshot, fetched, limited, error: fetchError };
 }
 
-function stopTimer(): void {
+function stopTimers(): void {
 	if (tickTimer !== undefined) {
 		clearInterval(tickTimer);
 		tickTimer = undefined;
 	}
+	cancelTrailingRefresh();
 }
 
-function startTimer(): void {
+function startTick(): void {
 	if (tickTimer !== undefined) return;
 	// Render-only tick: countdowns and reset times stay current once a minute
 	// without touching the network — fetches happen on activity (agent runs,
-	// model switches) and on demand (/quota), never on a wall clock. Unref'd
-	// so the timer never keeps pi alive.
+	// model switches), on demand (/quota), and through the one-shot catch-up
+	// above; this interval never fetches. Unref'd so it never keeps pi alive.
 	tickTimer = setInterval(() => publishSnapshot(), TICK_MS);
 	tickTimer.unref?.();
 }
@@ -572,6 +659,10 @@ async function sync(ctx: ExtensionContext, model: ActiveModel | undefined): Prom
 	if (provider?.kind !== activeProvider?.kind) {
 		currentSnapshot = undefined;
 		stale = false;
+		// The pending marker and its wake-up belong to the previous provider:
+		// its consumption says nothing about the new one's numbers.
+		pendingActivityAt = undefined;
+		cancelTrailingRefresh();
 	}
 	activeProvider = provider;
 	activeProviderId = model?.provider;
@@ -580,13 +671,14 @@ async function sync(ctx: ExtensionContext, model: ActiveModel | undefined): Prom
 	// Outside TUI mode (RPC, JSON, print) there is no footer to replace, so
 	// neither the tick timer nor the install machinery has anything to do.
 	if (!provider || mode === "off" || ctx.mode !== "tui") {
-		stopTimer();
+		stopTimers();
+		pendingActivityAt = undefined;
 		currentSnapshot = undefined;
 		stale = false;
 		uninstallFooter();
 		return;
 	}
-	startTimer();
+	startTick();
 	void refresh().catch(() => {});
 }
 
@@ -602,6 +694,10 @@ function onAgentActivity(): void {
 	// Off and non-TUI sessions show nothing (the /quota panel fetches on
 	// demand), so a background refresh there would be cost without a viewer.
 	if (currentMode === "off" || (activeCtx !== undefined && activeCtx.mode !== "tui")) return;
+	// Remembered until a fetch lands after it: when the gates skip this
+	// refresh (fresh cache, machine-wide floor) the cycle arms one wake-up
+	// for the moment they open, so the last turn of a session is not lost.
+	pendingActivityAt = Date.now();
 	void refresh().catch(() => {});
 }
 
@@ -765,6 +861,9 @@ async function showQuotaPanel(ctx: ExtensionContext): Promise<void> {
 			stale = false;
 			await syncFooterInstall();
 			publishSnapshot();
+			// This panel's own fetch may have covered the pending activity:
+			// then the armed wake-up is pointless and goes away.
+			settlePendingActivity(activeCached);
 		}
 	}
 	const second = renderPanel(ordered, authFile, refreshed, new Set(), errors);
@@ -834,9 +933,10 @@ export default function (pi: ExtensionAPI): void {
 	pi.events?.on("subagent:jobs-changed", onAgentActivity);
 	pi.on("session_shutdown", () => {
 		// The runtime is about to be torn down (quit, /reload, session
-		// replacement): stop the tick timer so a reused module instance never
-		// accumulates live timers and never touches a dead context afterwards.
-		stopTimer();
+		// replacement): stop both timers so a reused module instance never
+		// accumulates live ones and never touches a dead context afterwards.
+		stopTimers();
+		pendingActivityAt = undefined;
 		uninstallFooter();
 	});
 

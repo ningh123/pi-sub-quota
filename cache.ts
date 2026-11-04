@@ -148,3 +148,25 @@ export function freshSnapshot(snapshot: QuotaSnapshot | undefined, now: number, 
 export function requestDue(lastRequestAt: number | undefined, now: number, minIntervalMs: number): boolean {
 	return lastRequestAt === undefined || now - lastRequestAt >= minIntervalMs;
 }
+
+/**
+ * First moment a fetch may start, from the gates that are closed right now:
+ * a snapshot still inside its TTL (a fetch would be skipped as redundant)
+ * and the machine-wide interval since the last attempt. Both must be open,
+ * so the later of the two wins. Undefined when a fetch may start now, which
+ * is what tells a caller there is no reason to schedule anything.
+ */
+export function nextFetchAt(
+	snapshot: QuotaSnapshot | undefined,
+	lastRequestAt: number | undefined,
+	now: number,
+	gate: { ttlMs: number; minIntervalMs: number },
+): number | undefined {
+	let dueAt: number | undefined;
+	if (snapshot !== undefined && now - snapshot.fetchedAt < gate.ttlMs) dueAt = snapshot.fetchedAt + gate.ttlMs;
+	if (lastRequestAt !== undefined && now - lastRequestAt < gate.minIntervalMs) {
+		const intervalDue = lastRequestAt + gate.minIntervalMs;
+		dueAt = dueAt === undefined ? intervalDue : Math.max(dueAt, intervalDue);
+	}
+	return dueAt;
+}

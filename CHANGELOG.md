@@ -6,6 +6,15 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The spend of a turn that ends inside the five-minute TTL window is no
+  longer stranded: when the activity refresh is skipped as redundant (fresh
+  cache, or the machine-wide one-minute request floor), one wake-up is
+  armed for the moment that gate opens, so a session that goes idle right
+  after a big turn still reaches its numbers. A session with no pending
+  activity arms nothing — no polling.
+
 ## [0.2.3] - 2026-11-04
 
 ### Added

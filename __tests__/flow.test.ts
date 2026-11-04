@@ -859,6 +859,71 @@ describe("extension flow", () => {
 		}
 	});
 
+	it("catches up once when the TTL opens after activity the fresh cache skipped", async () => {
+		// The gap this covers: a turn ends moments after a fetch, so the TTL gate
+		// skips the activity refresh — and without a wake-up those numbers would
+		// never arrive in a session that then sits idle. The wake-up must fire at
+		// the TTL expiry, fetch exactly once, and then go quiet again.
+		const server = await startKimiServer();
+		await writeFile(
+			join(agentDir, "auth.json"),
+			JSON.stringify({ "kimi-coding": { type: "api_key", key: "dummy-key" } }),
+			"utf8",
+		);
+		try {
+			// The seeded snapshot expires ~2s after boot, so the test never waits
+			// the real five minutes for the same arithmetic.
+			const fetchedAt = Date.now() - 5 * MINUTE + 2_000;
+			const pi = await boot("inline", kimiSnapshot(13, 77, fetchedAt), {
+				provider: "kimi-coding",
+				baseUrl: server.baseUrl,
+			});
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			assert.equal(server.requests(), 0, "a fresh cache must not be fetched on boot");
+			const messageEnd = pi.state.listeners.get("message_end");
+			assert.ok(messageEnd, "message_end listener registered");
+			// A turn completes; its refresh is skipped as redundant for now.
+			await messageEnd({ message: { role: "assistant" } }, pi.ctx);
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			assert.equal(server.requests(), 0, "the TTL gate must skip a fetch it cannot send yet");
+			// At the TTL expiry the armed wake-up fetches once.
+			await waitFor(() => server.requests() >= 2, 5_000); // /usages + /me
+			// The cache write lands just after the response, so wait for the
+			// fetched tier instead of racing it.
+			const cachePath = join(agentDir, "quota-cache.json");
+			await waitFor(async () => (await readFile(cachePath, "utf8")).includes("moderato"));
+			const cache = JSON.parse(await readFile(cachePath, "utf8"));
+			assert.equal(cache.snapshots.kimi.planLevel, "moderato");
+			// Covered now: the activity is settled, so nothing re-arms.
+			const afterCatchUp = server.requests();
+			await new Promise((resolve) => setTimeout(resolve, 400));
+			assert.equal(server.requests(), afterCatchUp, "a covered activity must not schedule another fetch");
+		} finally {
+			await rm(join(agentDir, "auth.json"), { force: true });
+			server.close();
+		}
+	});
+
+	it("arms no wake-up when the snapshot covers everything the session did", async () => {
+		// No activity since the snapshot: when the TTL lapses there is nothing to
+		// catch up on, so a session that sits idle must send no request at all.
+		const server = await startKimiServer();
+		await writeFile(
+			join(agentDir, "auth.json"),
+			JSON.stringify({ "kimi-coding": { type: "api_key", key: "dummy-key" } }),
+			"utf8",
+		);
+		try {
+			const fetchedAt = Date.now() - 5 * MINUTE + 800;
+			await boot("inline", kimiSnapshot(13, 77, fetchedAt), { provider: "kimi-coding", baseUrl: server.baseUrl });
+			await new Promise((resolve) => setTimeout(resolve, 1_200));
+			assert.equal(server.requests(), 0, "an idle session with no pending activity must not poll");
+		} finally {
+			await rm(join(agentDir, "auth.json"), { force: true });
+			server.close();
+		}
+	});
+
 	it("refreshes while a foreground subagent runs: streaming updates of its tool call", async () => {
 		// A foreground child holds the parent's turn open inside its `subagent`
 		// tool call, so the session's own activity events never fire while it

@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { CACHE_VERSION, emptyCache, freshSnapshot, isNewerCacheFile, parseCache, requestDue, serializeCache } from "../cache.ts";
+import {
+	CACHE_VERSION,
+	emptyCache,
+	freshSnapshot,
+	isNewerCacheFile,
+	nextFetchAt,
+	parseCache,
+	requestDue,
+	serializeCache,
+} from "../cache.ts";
 import type { QuotaSnapshot } from "../providers/index.ts";
 
 const zaiSnapshot: QuotaSnapshot = {
@@ -174,6 +183,43 @@ describe("requestDue", () => {
 		// A lastRequest slightly in the future (clock skew) has negative age,
 		// which still counts as inside the interval.
 		assert.equal(requestDue(2_000, 1_000, interval), false);
+	});
+});
+
+describe("nextFetchAt", () => {
+	const gate = { ttlMs: 300_000, minIntervalMs: 60_000 };
+	const now = 1_000_000;
+
+	it("returns undefined when no gate is closed (a fetch may start now)", () => {
+		assert.equal(nextFetchAt(undefined, undefined, now, gate), undefined);
+		// Snapshot past its TTL and last attempt past the interval.
+		assert.equal(nextFetchAt({ ...zaiSnapshot, fetchedAt: now - 400_000 }, now - 400_000, now, gate), undefined);
+	});
+
+	it("waits for the snapshot TTL when it is the only closed gate", () => {
+		// A 40s-old snapshot with no recorded attempt at all.
+		assert.equal(nextFetchAt({ ...zaiSnapshot, fetchedAt: now - 40_000 }, undefined, now, gate), now + 260_000);
+		// An attempt long past the interval is open and must not pull the time forward.
+		assert.equal(nextFetchAt({ ...zaiSnapshot, fetchedAt: now - 40_000 }, now - 90_000, now, gate), now + 260_000);
+	});
+
+	it("waits for the request interval when it is the only closed gate", () => {
+		// Nothing shown, and the last attempt was 10s ago.
+		assert.equal(nextFetchAt(undefined, now - 10_000, now, gate), now + 50_000);
+		// A stale snapshot is open and must not add a TTL wait on top.
+		assert.equal(nextFetchAt({ ...zaiSnapshot, fetchedAt: now - 400_000 }, now - 10_000, now, gate), now + 50_000);
+	});
+
+	it("takes the later of two closed gates", () => {
+		// Snapshot 10s old, attempt 50s ago: the TTL outlasts the interval.
+		assert.equal(nextFetchAt({ ...zaiSnapshot, fetchedAt: now - 10_000 }, now - 50_000, now, gate), now + 290_000);
+		// Snapshot 4m50s old, attempt 5s ago: the interval outlasts the TTL.
+		assert.equal(nextFetchAt({ ...zaiSnapshot, fetchedAt: now - 290_000 }, now - 5_000, now, gate), now + 55_000);
+	});
+
+	it("never schedules a time already in the past", () => {
+		const dueAt = nextFetchAt({ ...zaiSnapshot, fetchedAt: now }, undefined, now, gate);
+		assert.ok(dueAt !== undefined && dueAt > now);
 	});
 });
 
