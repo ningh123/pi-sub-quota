@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-11-04
+
 ### Fixed
 
 - The spend of a turn that ends inside the five-minute TTL window is no
