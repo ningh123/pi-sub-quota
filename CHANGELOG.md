@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-05
+
 ### Added
 
 - Quota refreshes while pi-subflow workflow runs burn the same account:
