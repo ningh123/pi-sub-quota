@@ -43,7 +43,10 @@
  *     the same account. Child progress arrives as `tool_execution_update`s
  *     of the `subagent` tool call and as the `subagent:child-status` /
  *     `subagent:jobs-changed` events pi-subagents emits on pi's shared
- *     event bus; without pi-subagents installed those simply never fire.
+ *     event bus; pi-subflow runs its children the same way and reports
+ *     them on its own channels, so every billed `pi-subflow:usage` event is
+ *     provider activity too. Without either extension those simply never
+ *     fire.
  * A refresh those gates skip while activity is still pending is retried
  * once, when the gate opens (the shown snapshot's TTL expiry, or after a
  * rate-limited cycle, the machine-wide request floor). A session that goes
@@ -931,6 +934,13 @@ export default function (pi: ExtensionAPI): void {
 	// Optional chaining: hosts older than the shared event bus still load.
 	pi.events?.on("subagent:child-status", onAgentActivity);
 	pi.events?.on("subagent:jobs-changed", onAgentActivity);
+	// pi-subflow publishes its own channels: `pi-subflow:usage` ends every
+	// child assistant turn of a run. A replayed or cached ask was billed
+	// where it first ran, so it says nothing about the account now; a
+	// missing flag (another publisher, another version) errs toward a fetch.
+	pi.events?.on("pi-subflow:usage", (event) => {
+		if ((event as { billed?: boolean }).billed !== false) onAgentActivity();
+	});
 	pi.on("session_shutdown", () => {
 		// The runtime is about to be torn down (quit, /reload, session
 		// replacement): stop both timers so a reused module instance never

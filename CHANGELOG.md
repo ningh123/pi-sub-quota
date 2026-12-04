@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Quota refreshes while pi-subflow workflow runs burn the same account:
+  every billed `pi-subflow:usage` event drives the gated refresh, while a
+  replayed or cached ask — billed where it first ran — does not.
+
 ## [0.2.4] - 2026-11-04
 
 ### Fixed

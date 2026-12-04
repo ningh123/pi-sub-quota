@@ -1056,6 +1056,58 @@ describe("extension flow", () => {
 		}
 	});
 
+	it("refreshes while a pi-subflow workflow runs: billed usage on the shared bus", async () => {
+		// pi-subflow runs its children the same way pi-subagents does, but
+		// reports them on channels of its own; no `subagent` tool call and no
+		// `subagent:*` event ever fires for one. `pi-subflow:usage` ends every
+		// child assistant turn, and its `billed` flag tells an ask that spent
+		// tokens from a replay or a cache hit that spent none. One network
+		// round per module instance: the process-local rate floor.
+		const server = await startKimiServer();
+		await writeFile(join(agentDir, "auth.json"), JSON.stringify({ "kimi-coding": { type: "api_key" } }), "utf8");
+		try {
+			const pi = await boot("inline", kimiSnapshot(13, 77, Date.now() - 60 * MINUTE), {
+				provider: "kimi-coding",
+				baseUrl: server.baseUrl,
+			});
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			assert.equal(server.requests(), 0, "boot without a key must not touch the network");
+			await writeFile(
+				join(agentDir, "auth.json"),
+				JSON.stringify({ "kimi-coding": { type: "api_key", key: "dummy-key" } }),
+				"utf8",
+			);
+			// Stale and due: whatever fires next decides whether the network is touched.
+			await writeFile(
+				join(agentDir, "quota-cache.json"),
+				JSON.stringify({
+					version: 2,
+					snapshots: { kimi: kimiSnapshot(13, 77, Date.now() - 60 * MINUTE) },
+					lastRequests: { kimi: Date.now() - 61_000 },
+				}),
+				"utf8",
+			);
+			assert.ok(pi.state.eventListeners.has("pi-subflow:usage"), "pi-subflow listener registered");
+			// A replayed or cached ask was billed where it first ran.
+			pi.api.events.emit("pi-subflow:usage", { version: 1, state: "replayed", billed: false });
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			assert.equal(server.requests(), 0, "an unbilled child turn must not fetch");
+			// A billed child turn: the account moved.
+			pi.api.events.emit("pi-subflow:usage", { version: 1, state: "running", billed: true });
+			await waitFor(() => server.requests() >= 2); // /usages + /me
+			// Fresh now: a burst of child turns must be a no-op on the network.
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			const afterFetch = server.requests();
+			pi.api.events.emit("pi-subflow:usage", { version: 1, state: "running", billed: true });
+			pi.api.events.emit("pi-subflow:usage", { version: 1, state: "done", billed: true });
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			assert.equal(server.requests(), afterFetch, "a fresh cache must not be re-fetched mid-run");
+		} finally {
+			await rm(join(agentDir, "auth.json"), { force: true });
+			server.close();
+		}
+	});
+
 	it("explains a rate-limited refresh even when nothing is cached yet", async () => {
 		// Mode off boots without a startup refresh, so the manual command is
 		// the only fetch path and the scenario is deterministic: another
