@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-27
+
 ### Fixed
 
 - No more "This extension ctx is stale after session replacement or reload"
