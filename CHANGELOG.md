@@ -13,8 +13,9 @@ All notable changes to this project are documented in this file. The format foll
   extension: its `session_start` runs first and emits
   `subagent:jobs-changed` on the shared event bus, which reached this
   extension's refresh before its own `session_start` had supplied the new
-  context. `session_shutdown` now forgets the context, so the refresh
-  finds none instead of a dead one.
+  context. `session_shutdown` now forgets the context, and the refresh
+  skips while there is no live context: it neither reads a dead one nor
+  fetches for the previous session with its provider.
 
 ## [0.2.6] - 2026-12-26
 

@@ -492,23 +492,55 @@ describe("extension flow", () => {
 	});
 
 	it("rides out a shared-bus event between shutdown and the next session start", async () => {
-		const pi = await boot("inline", zaiSnapshot(13, 77, Date.now()));
-		await waitFor(() => pi.state.footerFactory !== undefined);
-		// After session_shutdown pi invalidates the ctx: reading any property
-		// of it throws. An extension loaded earlier than this one (pi-subagents)
-		// runs its own session_start first and emits subagent:jobs-changed
-		// there, which reaches onAgentActivity before this extension's
-		// session_start has supplied the new ctx.
-		const staleCtx = pi.ctx;
-		Object.defineProperty(staleCtx, "mode", {
-			get() {
-				throw new Error("This extension ctx is stale after session replacement or reload.");
-			},
-		});
-		const shutdown = pi.state.listeners.get("session_shutdown");
-		assert.ok(shutdown, "session_shutdown listener registered");
-		await shutdown({}, staleCtx);
-		assert.doesNotThrow(() => pi.api.events.emit("subagent:jobs-changed", { version: 1 }));
+		// A cache past its TTL and credentials that arrive only after the boot
+		// cycle: the boot sends nothing (no key yet) and reserves no request
+		// slot, so a refresh that ran after shutdown below would really fetch
+		// rather than be rate-limited into looking harmless.
+		const server = await startKimiServer();
+		try {
+			const pi = await boot("inline", kimiSnapshot(13, 77, Date.now() - 60 * MINUTE), {
+				provider: "kimi-coding",
+				baseUrl: server.baseUrl,
+			});
+			await waitFor(() => pi.state.footerFactory !== undefined);
+			assert.equal(server.requests(), 0, "no credential yet, so the boot cycle sent nothing");
+			await writeFile(
+				join(agentDir, "auth.json"),
+				JSON.stringify({ "kimi-coding": { type: "api_key", key: "dummy-key" } }),
+				"utf8",
+			);
+			// After session_shutdown pi invalidates the ctx: reading any property
+			// of it throws. An extension loaded earlier than this one (pi-subagents)
+			// runs its own session_start first and emits subagent:jobs-changed
+			// there, which reaches onAgentActivity before this extension's
+			// session_start has supplied the new ctx.
+			const staleCtx = pi.ctx;
+			Object.defineProperty(staleCtx, "mode", {
+				get() {
+					throw new Error("This extension ctx is stale after session replacement or reload.");
+				},
+			});
+			const shutdown = pi.state.listeners.get("session_shutdown");
+			assert.ok(shutdown, "session_shutdown listener registered");
+			await shutdown({}, staleCtx);
+			assert.doesNotThrow(() => pi.api.events.emit("subagent:jobs-changed", { version: 1 }));
+			// The previous session's provider and its due cache are still in
+			// memory, so a refresh that ran here would fetch for a session that
+			// no longer exists. Without a live context it must skip instead.
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			assert.equal(server.requests(), 0, "no request after teardown");
+			// The next session_start supplies a live ctx (the same model, as after
+			// /new) and the footer returns.
+			pi.state.footerFactory = undefined;
+			const start = pi.state.listeners.get("session_start");
+			assert.ok(start, "session_start listener registered");
+			await start({}, { ...createFakePi().ctx, model: pi.ctx.model, ui: pi.ctx.ui });
+			await waitFor(() => pi.state.footerFactory !== undefined);
+			assert.ok(pi.state.footerFactory, "the next session start must recover");
+		} finally {
+			await rm(join(agentDir, "auth.json"), { force: true });
+			server.close();
+		}
 	});
 
 	it("does not install the footer for a snapshot without items", async () => {
