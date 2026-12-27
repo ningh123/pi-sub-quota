@@ -156,7 +156,7 @@ let stale = false;
 let pendingActivityAt: number | undefined;
 let currentSnapshot: QuotaSnapshot | undefined;
 let footerInstalled = false;
-/** Context of the latest session/model event, used to (un)install the footer. */
+/** Context of the live session (set on session_start/model_select, cleared on session_shutdown). */
 let activeCtx: ExtensionContext | undefined;
 /** Listeners notified whenever the snapshot, staleness, or mode changes (footer re-renders). */
 const snapshotListeners = new Set<() => void>();
@@ -694,9 +694,11 @@ async function sync(ctx: ExtensionContext, model: ActiveModel | undefined): Prom
  * the agent loop must not wait on a status fetch.
  */
 function onAgentActivity(): void {
-	// Off and non-TUI sessions show nothing (the /quota panel fetches on
-	// demand), so a background refresh there would be cost without a viewer.
-	if (currentMode === "off" || (activeCtx !== undefined && activeCtx.mode !== "tui")) return;
+	// Off, non-TUI, and torn-down sessions (no active context between
+	// session_shutdown and the next session_start) show nothing (the /quota
+	// panel fetches on demand), so a background refresh there would be cost
+	// without a viewer.
+	if (currentMode === "off" || activeCtx?.mode !== "tui") return;
 	// Remembered until a fetch lands after it: when the gates skip this
 	// refresh (fresh cache, machine-wide floor) the cycle arms one wake-up
 	// for the moment they open, so the last turn of a session is not lost.
@@ -944,10 +946,15 @@ export default function (pi: ExtensionAPI): void {
 	pi.on("session_shutdown", () => {
 		// The runtime is about to be torn down (quit, /reload, session
 		// replacement): stop both timers so a reused module instance never
-		// accumulates live ones and never touches a dead context afterwards.
+		// accumulates live ones, and forget the context. It goes stale right
+		// after this event, and until the next session_start the shared event
+		// bus can still reach onAgentActivity — an extension loaded earlier
+		// runs its own session_start first and may emit there — which skips
+		// while there is no live context instead of reading a dead one.
 		stopTimers();
 		pendingActivityAt = undefined;
 		uninstallFooter();
+		activeCtx = undefined;
 	});
 
 	pi.registerCommand("quota", {

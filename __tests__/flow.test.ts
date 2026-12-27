@@ -491,6 +491,67 @@ describe("extension flow", () => {
 		assert.equal(pi.state.footerFactory, undefined, "shutdown must restore the built-in footer");
 	});
 
+	it("skips activity between shutdown and the next session start, then recovers", async () => {
+		const server = await startKimiServer();
+		await rm(join(agentDir, "auth.json"), { force: true });
+		try {
+			const pi = await boot("inline", kimiSnapshot(13, 77, Date.now() - 60 * MINUTE), {
+				provider: "kimi-coding",
+				baseUrl: server.baseUrl,
+			});
+			await waitFor(() => pi.state.footerFactory !== undefined);
+			// Let the credential-less boot cycle settle before the cache and
+			// credential are made fetchable, so only an activity causes a request.
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			assert.equal(server.requests(), 0, "boot without a key must not touch the network");
+			await writeFile(
+				join(agentDir, "auth.json"),
+				JSON.stringify({ "kimi-coding": { type: "api_key", key: "dummy-key" } }),
+				"utf8",
+			);
+			// Stale and due: anything that refreshes from here reaches the network.
+			await writeFile(
+				join(agentDir, "quota-cache.json"),
+				JSON.stringify({
+					version: 2,
+					snapshots: { kimi: kimiSnapshot(13, 77, Date.now() - 60 * MINUTE) },
+					lastRequests: { kimi: Date.now() - 61_000 },
+				}),
+				"utf8",
+			);
+			// After session_shutdown pi invalidates the ctx: reading any property
+			// of it throws. An extension loaded earlier than this one (pi-subagents)
+			// runs its own session_start first and may emit subagent:jobs-changed
+			// there, which reaches onAgentActivity before this extension's
+			// session_start has supplied the new ctx.
+			const staleCtx = pi.ctx;
+			Object.defineProperty(staleCtx, "mode", {
+				get() {
+					throw new Error("This extension ctx is stale after session replacement or reload.");
+				},
+			});
+			const shutdown = pi.state.listeners.get("session_shutdown");
+			assert.ok(shutdown, "session_shutdown listener registered");
+			await shutdown({}, staleCtx);
+			assert.doesNotThrow(() => pi.api.events.emit("subagent:jobs-changed", { version: 1 }));
+			await new Promise((resolve) => setTimeout(resolve, 250));
+			assert.equal(server.requests(), 0, "an event while torn down must not fetch");
+			assert.equal(pi.state.footerFactory, undefined, "the torn-down footer must stay uninstalled");
+
+			// The next session_start supplies a live ctx again and reinstalls the
+			// footer once fresh data lands.
+			Object.defineProperty(staleCtx, "mode", { value: "tui", writable: true, configurable: true, enumerable: true });
+			const start = pi.state.listeners.get("session_start");
+			assert.ok(start, "session_start listener registered");
+			await start({}, staleCtx);
+			await waitFor(() => pi.state.footerFactory !== undefined);
+			assert.ok(server.requests() >= 2, "the next session must fetch again");
+		} finally {
+			await rm(join(agentDir, "auth.json"), { force: true });
+			server.close();
+		}
+	});
+
 	it("does not install the footer for a snapshot without items", async () => {
 		const empty = zaiSnapshot(13, 77, Date.now());
 		empty.items = [];
